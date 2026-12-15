@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Codex Agent 工作台</title>
+<style>
+:root {color-scheme:dark;--bg:#101117;--card:#181922;--border:#303142;--text:#edeef6;--muted:#b0b2c5;--accent:#b7b1ff;--ok:#8cdeb6;--fail:#ff9caa}
+* {box-sizing:border-box} body {margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,sans-serif}
+header {border-bottom:1px solid var(--border)} header div, main {width:min(1060px,calc(100% - 36px));margin:auto}
+header div {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:65px}
+header strong {font-size:20px} header span, label, .muted {color:var(--muted)}
+main {padding:36px 0;display:grid;grid-template-columns:minmax(270px, .85fr) minmax(0, 1.15fr);gap:18px;align-items:start}
+section {background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}
+section+section {margin-top:16px} h1,h2,p {margin:0 0 12px} h1 {font-size:24px} h2 {font-size:15px}
+label {display:block;margin-top:24px} select,button {font:inherit;border:1px solid var(--border);border-radius:8px;min-height:44px;padding:8px 12px}
+select {width:100%;margin:6px 0 12px;background:var(--bg);color:var(--text)}
+button {background:var(--accent);color:#171533;font-weight:650;cursor:pointer;transition:filter 150ms ease-out}
+button:hover:not(:disabled) {filter:brightness(1.12)} button:disabled {opacity:.48;cursor:default}
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px} pre {overflow:auto;background:var(--bg);padding:12px;border-radius:8px;font:13px/1.55 ui-monospace,monospace;min-height:65px;margin-bottom:0}
+ul {margin:0;padding-left:20px} li+li {margin-top:4px} .pass {color:var(--ok)} .fail {color:var(--fail)}
+#status {min-height:23px;margin:12px 0 0;overflow-wrap:anywhere} #save {margin-top:14px}
+@media(max-width:700px) {main {grid-template-columns:1fr;padding-top:20px}}
+@media(prefers-reduced-motion:reduce) {button {transition:none}}
+</style>
+<header><div><strong>Codex Agent 工作台</strong><span>本地演示</span></div></header>
+<main>
+  <div>
+    <section>
+      <h1>导出启用用户</h1>
+      <p>给用户管理增加 CSV 导出。第一行是 <code>name,status</code>，只导出启用用户。</p>
+      <label for="mode">运行方式</label>
+      <select id="mode"><option value="demo">本地示例</option><option value="regression">本地示例（测试失败）</option><option value="codex">真实 Codex（需要登录）</option></select>
+      <button id="run">运行任务</button>
+      <p id="status" class="muted" role="status"></p>
+    </section>
+  </div>
+  <div>
+    <section><h2>实施计划</h2><p id="plan" class="muted">等待运行</p></section>
+    <section><h2>验收检查</h2><ul id="checks"><li class="muted">等待运行</li></ul></section>
+    <section><h2>Git 差异</h2><pre id="diff" tabindex="0">暂无改动</pre><button id="save" disabled>确认并提交</button></section>
+  </div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const [run, mode, save, status, plan, checks, diff] = ['run','mode','save','status','plan','checks','diff'].map(byId);
+let result;
+async function post(path) {
+  const response = await fetch(path, { method: 'POST' });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+run.onclick = async () => {
+  run.disabled = mode.disabled = save.disabled = true;
+  plan.textContent = diff.textContent = '等待结果';
+  checks.replaceChildren();
+  status.textContent = '正在执行任务…';
+  try {
+    result = await post('/run/' + mode.value);
+    plan.textContent = result.plan;
+    diff.textContent = result.diff || '暂无改动';
+    for (const check of result.checks) {
+      const row = document.createElement('li');
+      row.className = check.passed ? 'pass' : 'fail';
+      row.textContent = (check.passed ? '通过 — ' : '失败 — ') + check.name;
+      checks.append(row);
+    }
+    const passed = result.checks.every(check => check.passed);
+    status.textContent = passed ? '检查通过，等待确认' : '检查失败，提交已停用';
+    save.disabled = !passed || !result.diff;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    run.disabled = mode.disabled = false;
+  }
+};
+save.onclick = async () => {
+  save.disabled = run.disabled = true;
+  try {
+    const { commit } = await post('/commit/' + result.id);
+    status.textContent = '已创建本地提交 ' + commit.slice(0, 8);
+  } catch (error) {
+    status.textContent = error.message;
+    save.disabled = false;
+  } finally {
+    run.disabled = false;
+  }
+};
+</script>
+</html>

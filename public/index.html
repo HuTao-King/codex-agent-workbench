@@ -12,14 +12,15 @@ header strong {font-size:20px} header span, label, .muted {color:var(--muted)}
 main {padding:36px 0;display:grid;grid-template-columns:minmax(270px, .85fr) minmax(0, 1.15fr);gap:18px;align-items:start}
 section {background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}
 section+section {margin-top:16px} h1,h2,p {margin:0 0 12px} h1 {font-size:24px} h2 {font-size:15px}
-label {display:block;margin-top:24px} select,button {font:inherit;border:1px solid var(--border);border-radius:8px;min-height:44px;padding:8px 12px}
+label {display:block;margin-top:24px} textarea,select,button {font:inherit;border:1px solid var(--border);border-radius:8px;min-height:44px;padding:8px 12px}
+textarea {display:block;width:100%;min-height:92px;margin:6px 0 0;background:var(--bg);color:var(--text);resize:vertical}
 select {width:100%;margin:6px 0 12px;background:var(--bg);color:var(--text)}
 button {background:var(--accent);color:#171533;font-weight:650;cursor:pointer;transition:filter 150ms ease-out}
 button:hover:not(:disabled) {filter:brightness(1.12)} button:disabled {opacity:.48;cursor:default}
 :focus-visible {outline:2px solid var(--accent);outline-offset:3px} pre {overflow:auto;background:var(--bg);padding:12px;border-radius:8px;font:13px/1.55 ui-monospace,monospace;min-height:65px;margin-bottom:0}
 ul {margin:0;padding-left:20px} li+li {margin-top:4px} .pass {color:var(--ok)} .fail {color:var(--fail)}
 #status {min-height:23px;margin:12px 0 0;overflow-wrap:anywhere} #save {margin-top:14px}
-@media(max-width:700px) {main {grid-template-columns:1fr;padding-top:20px}}
+@media(max-width:700px) {main {grid-template-columns:minmax(0,1fr);padding-top:20px}}
 @media(prefers-reduced-motion:reduce) {button {transition:none}}
 </style>
 <header><div><strong>Codex Agent 工作台</strong><span>本地演示</span></div></header>
@@ -27,7 +28,9 @@ ul {margin:0;padding-left:20px} li+li {margin-top:4px} .pass {color:var(--ok)} .
   <div>
     <section>
       <h1>导出启用用户</h1>
-      <p>给用户管理增加 CSV 导出。第一行是 <code>name,status</code>，只导出启用用户。</p>
+      <p>验收要求为首行 <code>name,status</code>，只导出启用用户。</p>
+      <label for="requirement">需求（真实 Codex 模式可编辑）</label>
+      <textarea id="requirement" maxlength="300" disabled>给用户管理增加 CSV 导出。第一行是 name,status，只导出启用用户。</textarea>
       <label for="mode">运行方式</label>
       <select id="mode"><option value="demo">本地示例</option><option value="regression">本地示例（测试失败）</option><option value="codex">真实 Codex（需要登录）</option></select>
       <button id="run">运行任务</button>
@@ -43,20 +46,35 @@ ul {margin:0;padding-left:20px} li+li {margin-top:4px} .pass {color:var(--ok)} .
 <script>
 const byId = id => document.getElementById(id);
 const [run, mode, save, status, plan, checks, diff] = ['run','mode','save','status','plan','checks','diff'].map(byId);
+const requirement = byId('requirement');
+const example = requirement.value;
+let draft = example;
 let result;
-async function post(path) {
-  const response = await fetch(path, { method: 'POST' });
+mode.onchange = () => {
+  if (!requirement.disabled) draft = requirement.value;
+  requirement.disabled = mode.value !== 'codex';
+  requirement.value = requirement.disabled ? example : draft;
+};
+async function post(path, body) {
+  const response = await fetch(path, { method: 'POST', body });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   return data;
 }
 run.onclick = async () => {
-  run.disabled = mode.disabled = save.disabled = true;
+  const modeName = mode.value;
+  const body = modeName === 'codex' ? requirement.value.trim() : undefined;
+  if (modeName === 'codex' && !body) {
+    status.textContent = '请输入需求';
+    requirement.focus();
+    return;
+  }
+  run.disabled = mode.disabled = requirement.disabled = save.disabled = true;
   plan.textContent = diff.textContent = '等待结果';
   checks.replaceChildren();
   status.textContent = '正在执行任务…';
   try {
-    result = await post('/run/' + mode.value);
+    result = await post('/run/' + modeName, body);
     plan.textContent = result.plan;
     diff.textContent = result.diff || '暂无改动';
     for (const check of result.checks) {
@@ -72,6 +90,7 @@ run.onclick = async () => {
     status.textContent = error.message;
   } finally {
     run.disabled = mode.disabled = false;
+    requirement.disabled = modeName !== 'codex';
   }
 };
 save.onclick = async () => {

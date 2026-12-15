@@ -5,7 +5,9 @@ import { prepare, commit } from './workbench.mjs';
 test('通过的改动可手动提交，重复操作返回同一提交', async () => {
   const run = await prepare('demo');
   assert.ok(run.result.checks.every(check => check.passed));
-  assert.match(run.result.diff, /\+.*"activeOnly": true/);
+  assert.match(run.result.diff, /diff --git a\/csv-header\.mjs/);
+  assert.match(run.result.diff, /diff --git a\/select-users\.mjs/);
+  assert.match(run.result.diff, /\+.*user\.status === 'active'/);
   assert.equal(run.result.commit, null);
   const hash = commit(run);
   assert.match(hash, /^[a-f0-9]{40}$/);

@@ -12,7 +12,7 @@ function git(dir, ...args) {
   }).trimEnd();
 }
 
-async function suggest() {
+async function suggest(requirement) {
   const { Codex } = await import('@openai/codex-sdk');
   const cwd = await mkdtemp(join(tmpdir(), 'agent-model-'));
   const codex = new Codex({
@@ -22,7 +22,7 @@ async function suggest() {
   const thread = codex.startThread({ workingDirectory: cwd, skipGitRepoCheck: true,
     sandboxMode: 'read-only', networkAccessEnabled: false, webSearchMode: 'disabled', approvalPolicy: 'never' });
   const { finalResponse } = await thread.run(
-    `为模拟 CRM 提议最小配置修改，使用中文写计划。需求：${request}\n当前配置：${configText(base)}\nincludeHeader 控制列名，activeOnly 控制仅导出启用用户。不要调用工具。`,
+    `为模拟 CRM 提议最小配置修改，使用中文写计划。需求：${JSON.stringify(requirement)}\n当前配置：${configText(base)}\nincludeHeader 控制列名，activeOnly 控制仅导出启用用户。不要调用工具。`,
     { signal: AbortSignal.timeout(90_000), outputSchema: {
       type: 'object', additionalProperties: false, required: ['plan', 'includeHeader', 'activeOnly'],
       properties: { plan: { type: 'string' }, includeHeader: { type: 'boolean' }, activeOnly: { type: 'boolean' } },
@@ -31,7 +31,7 @@ async function suggest() {
   return JSON.parse(finalResponse);
 }
 
-export async function prepare(mode) {
+export async function prepare(mode, requirement = request) {
   const dir = await mkdtemp(join(tmpdir(), 'agent-workbench-'));
   const file = join(dir, 'export.json');
   await writeFile(file, configText(base));
@@ -40,7 +40,7 @@ export async function prepare(mode) {
   git(dir, 'config', 'user.email', 'workbench@example.invalid');
   git(dir, 'add', '--', 'export.json');
   git(dir, 'commit', '-qm', 'chore: seed CSV export fixture');
-  const proposal = mode === 'codex' ? await suggest() : {
+  const proposal = mode === 'codex' ? await suggest(requirement) : {
     plan: '启用 CSV 列名，按需求筛选用户，验证输出内容。',
     includeHeader: true, activeOnly: mode !== 'regression',
   };
